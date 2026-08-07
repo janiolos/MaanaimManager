@@ -33,7 +33,7 @@ class AuditLogMiddleware(BaseHTTPMiddleware):
         path = request.url.path
         if path.startswith("/docs") or path.startswith("/openapi") or path.startswith("/redoc"):
             return response
-        if path.startswith("/static") or path.startswith("/media"):
+        if path.startswith("/static") or path.startswith("/media") or "health" in path:
             return response
 
         try:
