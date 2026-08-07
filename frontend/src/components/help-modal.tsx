@@ -114,11 +114,51 @@ const HELP_DATA: HelpSection[] = [
     topics: [
       {
         question: "Como abrir e fechar o caixa?",
-        answer: "Antes de começar a vender, o operador do caixa clica em 'Abrir Caixa'. No fim do dia ou turno, ele clica em 'Fechar Caixa', inserindo os valores contados na gaveta para conciliação.",
+        answer: "Antes de começar a vender, o operador do caixa clica em 'Abrir Caixa'. No fim do dia ou turno, ele clica em 'Fechar Caixa'. Ao fechar, o sistema consolida as vendas, gera automaticamente um relatório PDF e lança o valor arrecadado no módulo Financeiro.",
+      },
+      {
+        question: "Como cadastrar novas Famílias de Produtos no PDV?",
+        answer: "Acesse o menu PDV -> Locais de Venda, escolha o local desejado (ex: Cantina) e clique em 'Famílias'. Digite o nome da nova família (ex: 'Salgados', 'Bebidas') e clique em 'Criar'.",
+      },
+      {
+        question: "Como disponibilizar um produto do estoque central no PDV?",
+        answer: "Vá em PDV -> Locais de Venda -> Produtos do Local e clique em 'Vincular Produto'. Escolha o produto vindo do Estoque Central, associe à família correta, defina o preço de venda local e o estoque inicial.",
       },
       {
         question: "O PDV funciona sem internet?",
         answer: "Sim! Se a internet da fazenda oscilar ou cair, você pode continuar registrando as vendas normalmente no celular ou computador. As vendas são salvas na memória do navegador e serão transmitidas ao servidor central automaticamente assim que a conexão voltar. Não há risco de duplicar vendas ou baixar estoque duplicado.",
+      },
+    ],
+  },
+  {
+    id: "voluntarios",
+    title: "Voluntários e Equipes",
+    emoji: "🤝",
+    description: "Gerencia a equipe de voluntários, servidores e trabalhadores alocados para dar suporte durante os retiros.",
+    topics: [
+      {
+        question: "Como cadastrar voluntários para um evento?",
+        answer: "Acesse o menu Voluntários e clique em 'Novo Voluntário'. Informe os dados pessoais, telefone, contato de emergência e selecione a equipe onde ele atuará (Cozinha, Limpeza, Recepção, Som, etc.).",
+      },
+      {
+        question: "Como filtrar os servidores por evento ou setor?",
+        answer: "Na listagem de voluntários, utilize os filtros de busca por nome, evento atual ou equipe. É possível exportar a lista de voluntários para organização das escalas de trabalho.",
+      },
+    ],
+  },
+  {
+    id: "permissoes",
+    title: "Permissões e Segurança",
+    emoji: "🛡️",
+    description: "Controle de perfis de usuário, escopos de acesso e registro de auditoria do sistema.",
+    topics: [
+      {
+        question: "Como funcionam as permissões de acesso (Scopes)?",
+        answer: "Cada usuário possui permissões específicas (ex: pos:write para operar caixa, finance:write para lançamentos financeiros, core:admin para gerenciar retiros). Operadores de caixa não conseguem alterar relatórios financeiros nem encerrar eventos.",
+      },
+      {
+        question: "O sistema registra quem fez alterações?",
+        answer: "Sim. Todas as operações críticas (criação de vendas, reservas, lançamentos financeiros e encerramento de retiros) gravam registros de auditoria com a data, horário e o usuário responsável.",
       },
     ],
   },
