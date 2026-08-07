@@ -20,7 +20,7 @@ from app.db.session import get_session
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 REFRESH_COOKIE = "refresh_token"
-REFRESH_PATH = "/auth/refresh"
+REFRESH_PATH = "/api/v1/auth/refresh"
 
 
 def _set_refresh_cookie(response: Response, token: str) -> None:

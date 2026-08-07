@@ -396,8 +396,10 @@ async def fechar_caixa(
         )
         return local
     except ValueError as e:
+        await session.rollback()
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
+        await session.rollback()
         raise HTTPException(status_code=500, detail=f"Erro interno ao fechar caixa: {e}")
 
 
