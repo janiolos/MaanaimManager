@@ -141,3 +141,46 @@ export interface OfficialReportOut {
   data_inicio: string | null;
   data_fim: string | null;
 }
+
+export interface AnnualEventRow {
+  evento_id: number;
+  nome: string;
+  data_inicio: string;
+  data_fim: string;
+  status: string;
+  ativo: boolean;
+  total_receitas: string;
+  total_despesas: string;
+  resultado_liquido: string;
+  margem_percentual: number | null;
+  qtd_lancamentos: number;
+}
+
+export interface AnnualMonthLine {
+  mes: number;
+  mes_label: string;
+  qtd_eventos: number;
+  total_receitas: string;
+  total_despesas: string;
+  resultado_liquido: string;
+}
+
+export interface AnnualReportOut {
+  ano: number;
+  anos_disponiveis: number[];
+  incluir_inativos: boolean;
+  total_eventos: number;
+  eventos_positivos: number;
+  eventos_negativos: number;
+  total_lancamentos: number;
+  total_receitas: string;
+  total_despesas: string;
+  resultado_liquido: string;
+  margem_percentual: number | null;
+  ticket_medio_resultado: string;
+  eventos: AnnualEventRow[];
+  por_mes: AnnualMonthLine[];
+  receitas_por_categoria: DRELine[];
+  despesas_por_categoria: DRELine[];
+  por_forma_pagamento: ConciliacaoLine[];
+}

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.exc import NoResultFound
@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import CurrentUser, EventoAtualId, require_scopes
 from app.db.session import get_session
-from app.inventory import schemas, services
+from app.inventory import services
 from app.inventory.schemas import (
     CotacaoAprovarIn,
     CotacaoCreate,
@@ -35,6 +35,9 @@ from app.inventory.schemas import (
 
 router = APIRouter(prefix="/inventory", tags=["inventory"])
 
+InventoryReader = Annotated[CurrentUser, Depends(require_scopes("inventory:read"))]
+InventoryWriter = Annotated[CurrentUser, Depends(require_scopes("inventory:write"))]
+
 
 def _require_evento(evento_id: int | None) -> int:
     if evento_id is None:
@@ -50,7 +53,7 @@ def _require_evento(evento_id: int | None) -> int:
 
 @router.get("/dashboard", response_model=InventoryDashboard)
 async def dashboard(
-    current: CurrentUser,
+    current: InventoryReader,
     session: Annotated[AsyncSession, Depends(get_session)],
     evento_id: EventoAtualId,
 ) -> InventoryDashboard:
@@ -64,7 +67,7 @@ async def dashboard(
 
 @router.get("/produtos", response_model=PaginatedProdutos)
 async def produtos_lista(
-    current: CurrentUser,
+    current: InventoryReader,
     session: Annotated[AsyncSession, Depends(get_session)],
     ativo: bool | None = Query(None),
     busca: str | None = Query(None),
@@ -105,7 +108,7 @@ async def produto_criar(
 
 @router.get("/produtos/{produto_id}", response_model=ProdutoOut)
 async def produto_detalhe(
-    current: CurrentUser,
+    current: InventoryReader,
     produto_id: int,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> ProdutoOut:
@@ -169,15 +172,15 @@ async def entrada_criar(
 # ============================ Requisições ============================
 
 
-@router.get("/requisicoes", response_model=dict)
+@router.get("/requisicoes", response_model=dict[str, Any])
 async def requisicoes_lista(
-    current: CurrentUser,
+    current: InventoryReader,
     session: Annotated[AsyncSession, Depends(get_session)],
     evento_id: EventoAtualId,
     status: str | None = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=200),
-) -> dict:
+) -> dict[str, Any]:
     ev_id = _require_evento(evento_id)
     items, total = await services.RequisicaoService.list(
         session, ev_id, status=status, page=page, page_size=page_size
@@ -207,7 +210,7 @@ async def requisicao_criar(
 
 @router.get("/requisicoes/{requisicao_id}", response_model=RequisicaoOut)
 async def requisicao_detalhe(
-    current: CurrentUser,
+    current: InventoryReader,
     requisicao_id: int,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> RequisicaoOut:
@@ -272,7 +275,7 @@ async def requisicao_cancelar(
 
 @router.get("/fornecedores", response_model=list[FornecedorOut])
 async def fornecedores_lista(
-    current: CurrentUser,
+    current: InventoryReader,
     session: Annotated[AsyncSession, Depends(get_session)],
     ativo: bool | None = Query(None),
 ) -> list[FornecedorOut]:
@@ -295,7 +298,7 @@ async def fornecedor_criar(
 
 @router.get("/fornecedores/{fornecedor_id}", response_model=FornecedorOut)
 async def fornecedor_detalhe(
-    current: CurrentUser,
+    current: InventoryReader,
     fornecedor_id: int,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> FornecedorOut:
@@ -340,15 +343,15 @@ async def fornecedor_deletar(
 # ============================ Cotações ============================
 
 
-@router.get("/cotacoes", response_model=dict)
+@router.get("/cotacoes", response_model=dict[str, Any])
 async def cotacoes_lista(
-    current: CurrentUser,
+    current: InventoryReader,
     session: Annotated[AsyncSession, Depends(get_session)],
     evento_id: EventoAtualId,
     status: str | None = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=200),
-) -> dict:
+) -> dict[str, Any]:
     ev_id = _require_evento(evento_id)
     items, total = await services.CotacaoService.list(
         session, ev_id, status=status, page=page, page_size=page_size
@@ -378,7 +381,7 @@ async def cotacao_criar(
 
 @router.get("/cotacoes/{cotacao_id}", response_model=CotacaoOut)
 async def cotacao_detalhe(
-    current: CurrentUser,
+    current: InventoryReader,
     cotacao_id: int,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> CotacaoOut:
@@ -467,8 +470,9 @@ async def ordens_compra_lista(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=200),
 ) -> PaginatedOrdensCompra:
-    from app.inventory.models import OrdemCompra
     from sqlalchemy import func, select
+
+    from app.inventory.models import OrdemCompra
     count_q = select(func.count()).select_from(OrdemCompra)
     total = (await session.execute(count_q)).scalar() or 0
 

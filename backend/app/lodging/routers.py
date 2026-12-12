@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.exc import NoResultFound
@@ -27,6 +27,9 @@ from app.lodging.schemas import (
 
 router = APIRouter(prefix="/lodging", tags=["lodging"])
 
+LodgingReader = Annotated[CurrentUser, Depends(require_scopes("lodging:read"))]
+LodgingWriter = Annotated[CurrentUser, Depends(require_scopes("lodging:write"))]
+
 
 def _require_evento(evento_id: int | None) -> int:
     if evento_id is None:
@@ -42,7 +45,7 @@ def _require_evento(evento_id: int | None) -> int:
 
 @router.get("/dashboard", response_model=LodgingDashboard)
 async def dashboard(
-    current: CurrentUser,
+    current: LodgingReader,
     session: Annotated[AsyncSession, Depends(get_session)],
     evento_id: EventoAtualId,
 ) -> LodgingDashboard:
@@ -56,7 +59,7 @@ async def dashboard(
 
 @router.get("/chales", response_model=list[ChaleOut])
 async def chales_lista(
-    current: CurrentUser,
+    current: LodgingReader,
     session: Annotated[AsyncSession, Depends(get_session)],
     status: str | None = Query(None),
 ) -> list[ChaleOut]:
@@ -79,7 +82,7 @@ async def chale_criar(
 
 @router.get("/chales/{chale_id}", response_model=ChaleOut)
 async def chale_detalhe(
-    current: CurrentUser,
+    current: LodgingReader,
     chale_id: int,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> ChaleOut:
@@ -123,15 +126,15 @@ async def chale_excluir(
 # ============================ Reservas ============================
 
 
-@router.get("/reservas", response_model=dict)
+@router.get("/reservas", response_model=dict[str, Any])
 async def reservas_lista(
-    current: CurrentUser,
+    current: LodgingReader,
     session: Annotated[AsyncSession, Depends(get_session)],
     evento_id: EventoAtualId,
     status: str | None = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=200),
-) -> dict:
+) -> dict[str, Any]:
     ev_id = _require_evento(evento_id)
     items, total = await services.ReservaChaleService.list(
         session, ev_id, status=status, page=page, page_size=page_size
@@ -161,7 +164,7 @@ async def reserva_criar(
 
 @router.get("/reservas/{reserva_id}", response_model=ReservaOut)
 async def reserva_detalhe(
-    current: CurrentUser,
+    current: LodgingReader,
     reserva_id: int,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> ReservaOut:
@@ -208,15 +211,15 @@ async def reserva_cancelar(
 # ============================ Acoes ============================
 
 
-@router.get("/acoes", response_model=dict)
+@router.get("/acoes", response_model=dict[str, Any])
 async def acoes_lista(
-    current: CurrentUser,
+    current: LodgingReader,
     session: Annotated[AsyncSession, Depends(get_session)],
     evento_id: EventoAtualId,
     ativo: bool | None = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=200),
-) -> dict:
+) -> dict[str, Any]:
     ev_id = _require_evento(evento_id)
     items, total = await services.AcaoChaleService.list(
         session, ev_id, ativo=ativo, page=page, page_size=page_size
@@ -246,7 +249,7 @@ async def acao_criar(
 
 @router.get("/acoes/{acao_id}", response_model=AcaoOut)
 async def acao_detalhe(
-    current: CurrentUser,
+    current: LodgingReader,
     acao_id: int,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> AcaoOut:
@@ -295,11 +298,11 @@ async def acao_cancelar(
 
 @router.get("/mapa", response_model=schemas.MapaResponse)
 async def mapa(
-    current: CurrentUser,
+    current: LodgingReader,
     session: Annotated[AsyncSession, Depends(get_session)],
     evento_id: EventoAtualId,
-    data_inicio: date | None = Query(None),
-    dias: int = Query(14, ge=1, le=60),
+    data_inicio: Annotated[date | None, Query()] = None,
+    dias: Annotated[int, Query(ge=1, le=60)] = 14,
 ) -> schemas.MapaResponse:
     ev_id = _require_evento(evento_id)
     data = await services.MapaService.gerar(

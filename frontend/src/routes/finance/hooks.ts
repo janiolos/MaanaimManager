@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { api } from "@/lib/api";
 import type {
+  AnnualReportOut,
   CashFlowOut,
   CategoriaFinanceira,
   ConciliacaoOut,
@@ -78,6 +79,21 @@ export function useOfficialReport(dataInicio?: string, dataFim?: string) {
     queryFn: async () => {
       const { data } = await api.get<OfficialReportOut>("/finance/relatorios/oficial", {
         params: { data_inicio: dataInicio || undefined, data_fim: dataFim || undefined },
+      });
+      return data;
+    },
+  });
+}
+
+export function useAnnualReport(ano?: number, incluirInativos = true) {
+  return useQuery<AnnualReportOut>({
+    queryKey: ["finance", "relatorios", "anual", ano ?? "latest", incluirInativos],
+    queryFn: async () => {
+      const { data } = await api.get<AnnualReportOut>("/finance/relatorios/anual", {
+        params: {
+          ano: ano ?? undefined,
+          incluir_inativos: incluirInativos,
+        },
       });
       return data;
     },

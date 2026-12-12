@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { api } from "@/lib/api";
+import { api, openAuthenticatedFile } from "@/lib/api";
 import { useCategorias, useContas } from "@/routes/finance/hooks";
 import type { Lancamento, AnexoLancamento } from "@/routes/finance/types";
 
@@ -278,15 +278,18 @@ export function FinanceFormPage() {
                         <span className="truncate font-medium">{a.descricao}</span>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <a
-                          href={`/media/${a.arquivo}`}
-                          target="_blank"
-                          rel="noreferrer"
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openAuthenticatedFile(`/finance/anexos/${a.id}/download`).catch(() =>
+                              toast.error("Falha ao abrir anexo")
+                            )
+                          }
                           className="p-1 hover:bg-mm-borderc rounded text-mm-blue"
                           title="Visualizar anexo"
                         >
                           <Eye size={16} />
-                        </a>
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleDeleteAnexo(a.id)}

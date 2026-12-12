@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import os
 
 _DJANGO_ITERATIONS = 600_000
@@ -47,7 +48,7 @@ def verify_password(plain: str, hashed: str) -> bool:
         return False
     iterations, salt, expected = parsed
     dk = hashlib.pbkdf2_hmac("sha256", plain.encode("utf-8"), salt, iterations)
-    return dk == expected
+    return hmac.compare_digest(dk, expected)
 
 
 def hash_password(plain: str) -> str:

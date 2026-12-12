@@ -1,76 +1,92 @@
-"""Middleware de auditoria - registra cada request em core_auditlog."""
+"""Middleware ASGI puro de auditoria - registra requests relevantes em core_auditlog."""
 
 from __future__ import annotations
 
-from typing import Awaitable, Callable
+import logging
 
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.requests import Request
-from starlette.responses import Response
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.auth.jwt import InvalidTokenError, decode_token
+from app.core.models import AuditLog
 from app.db.session import async_session_factory
 
+logger = logging.getLogger("maanaim.audit")
 
-def _client_ip(request: Request) -> str | None:
-    fwd = request.headers.get("x-forwarded-for")
+_IGNORED_PREFIXES = ("/docs", "/openapi", "/redoc", "/static", "/media")
+_MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+def _header_value(scope: Scope, name: bytes) -> str:
+    for key, val in scope.get("headers", []):
+        if key.lower() == name:
+            return str(val.decode("latin-1"))
+    return ""
+
+
+def _client_ip(scope: Scope) -> str | None:
+    fwd = _header_value(scope, b"x-forwarded-for")
     if fwd:
         return fwd.split(",")[0].strip()
-    if request.client is not None:
-        return request.client.host
+    client = scope.get("client")
+    if client:
+        return str(client[0])
     return None
 
 
-class AuditLogMiddleware(BaseHTTPMiddleware):
-    async def dispatch(
-        self,
-        request: Request,
-        call_next: Callable[[Request], Awaitable[Response]],
-    ) -> Response:
-        # não autentica aqui - só registra metadados pós-response
-        response = await call_next(request)
+class AuditLogMiddleware:
+    """Registra operações mutantes e erros HTTP (4xx/5xx) em core_auditlog sem bloquear streaming."""
 
-        # ignora assets/docs/dev tools
-        path = request.url.path
-        if path.startswith("/docs") or path.startswith("/openapi") or path.startswith("/redoc"):
-            return response
-        if path.startswith("/static") or path.startswith("/media") or "health" in path:
-            return response
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        path: str = scope.get("path", "")
+        method: str = scope.get("method", "")
+        status_code = 500
+
+        async def send_wrapper(message: Message) -> None:
+            nonlocal status_code
+            if message["type"] == "http.response.start":
+                status_code = int(message["status"])
+            await send(message)
+
+        await self.app(scope, receive, send_wrapper)
+
+        if path.startswith(_IGNORED_PREFIXES) or "health" in path:
+            return
+        if method not in _MUTATING_METHODS and status_code < 400:
+            return
 
         try:
+            user_id: int | None = None
+            auth = _header_value(scope, b"authorization")
+            if auth.lower().startswith("bearer "):
+                try:
+                    payload = decode_token(auth[7:])
+                    if payload.get("type") == "access":
+                        user_id = int(payload.get("sub", 0)) or None
+                except (InvalidTokenError, ValueError):
+                    pass
+
+            route = scope.get("route")
+            view_name = getattr(route, "name", "") or ""
+            user_agent = _header_value(scope, b"user-agent")[:2048]
+
             async with async_session_factory() as session:
-                from app.core.models import AuditLog
-                from sqlalchemy import select
-                from app.core.models import User
-
-                user_id: int | None = None
-                auth = request.headers.get("Authorization", "")
-                if auth.lower().startswith("bearer "):
-                    try:
-                        from app.auth.jwt import decode_token, InvalidTokenError
-                        payload = decode_token(auth[7:])
-                        if payload.get("type") == "access":
-                            user_id = int(payload.get("sub", 0)) or None
-                    except (InvalidTokenError, ValueError):
-                        pass
-
-                view_name = ""
-                if hasattr(request, "scope") and "route" in request.scope:
-                    route = request.scope.get("route")
-                    if hasattr(route, "name"):
-                        view_name = route.name or ""
-
                 record = AuditLog(
                     user_id=user_id,
-                    method=request.method,
+                    method=method,
                     path=path,
                     view_name=view_name,
-                    status_code=response.status_code,
-                    ip_address=_client_ip(request),
-                    user_agent=request.headers.get("user-agent", "")[:2048],
+                    status_code=status_code,
+                    ip_address=_client_ip(scope),
+                    user_agent=user_agent,
                 )
                 session.add(record)
                 await session.commit()
-        except Exception:  # nunca derrubar request
-            pass
-
-        return response
+        except Exception:
+            logger.warning("Falha ao gravar AuditLog para %s %s", method, path, exc_info=True)

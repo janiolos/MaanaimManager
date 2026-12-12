@@ -1,4 +1,5 @@
 # Caddyfile v2 - roteia /api para o backend FastAPI e /* para o frontend nginx
+# Arquivos de mídia (anexos financeiros e PDFs de fechamento) são servidos via endpoints autenticados da API.
 {
 	admin off
 	auto_https off
@@ -14,9 +15,7 @@
 	}
 
 	@media path /media/*
-	uri @media strip_prefix /media
-	root @media /srv/media
-	file_server @media
+	respond @media "Acesso direto a /media desabilitado; utilize os endpoints autenticados da API." 403
 
 	# fallback: tudo o resto para o nginx do frontend
 	reverse_proxy frontend:80

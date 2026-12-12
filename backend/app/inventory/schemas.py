@@ -6,9 +6,9 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 
-from app.inventory.models import CotacaoCompra, Produto, RequisicaoSaida
+from app.inventory.models import Produto, RequisicaoSaida
 
 
 class _BM(BaseModel):

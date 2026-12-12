@@ -3,15 +3,36 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import UTC, datetime, time
 from decimal import Decimal
+from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import NoResultFound
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.models import CentroCusto, ConfiguracaoEvento, ConfiguracaoSistema, Evento, User
+from app.config import settings
+from app.core.models import AuditLog, CentroCusto, ConfiguracaoEvento, ConfiguracaoSistema, Evento, User
 from app.core.schemas import EventoCreate, EventoUpdate
+
+
+def _parse_audit_datetime(value: str, *, end_of_day: bool = False) -> datetime:
+    """Converte data ISO (YYYY-MM-DD ou datetime ISO) em datetime com timezone para asyncpg."""
+    raw = value.strip()
+    tz_local = ZoneInfo(settings.TIMEZONE)
+    try:
+        if len(raw) == 10:
+            parsed_date = datetime.strptime(raw, "%Y-%m-%d").date()
+            boundary = time.max if end_of_day else time.min
+            return datetime.combine(parsed_date, boundary, tzinfo=tz_local)
+        parsed_dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if parsed_dt.tzinfo is None:
+            return parsed_dt.replace(tzinfo=tz_local)
+        return parsed_dt
+    except ValueError as exc:
+        raise ValueError(f"Data inválida para filtro de auditoria: {value}") from exc
 
 
 class EventoService:
@@ -45,23 +66,35 @@ class EventoService:
 
     @staticmethod
     async def encerrar(session: AsyncSession, evento: Evento, user_id: int) -> Evento:
-        from app.pos.models import LocalVenda, ProdutoLocal
-        from app.inventory.models import Produto
+        from app.pos.models import LocalVenda, ProdutoLocal, TurnoCaixa
+
+        # Bloqueia encerramento se houver turno de caixa ainda aberto para este evento
+        turnos_abertos = (
+            await session.execute(
+                select(func.count())
+                .select_from(TurnoCaixa)
+                .where(TurnoCaixa.evento_id == evento.id, TurnoCaixa.fechado.is_(False))
+            )
+        ).scalar_one()
+        if turnos_abertos > 0:
+            raise ValueError(
+                "Existem caixas abertos neste evento — feche todos os turnos antes de encerrar"
+            )
 
         evento.status = Evento.ENCERRADO
         evento.fechado = True
 
-        config = await session.execute(
-            select(ConfiguracaoEvento).where(ConfiguracaoEvento.evento_id == evento.id)
-        )
-        config = config.scalar_one_or_none()
+        config = (
+            await session.execute(
+                select(ConfiguracaoEvento).where(ConfiguracaoEvento.evento_id == evento.id)
+            )
+        ).scalar_one_or_none()
         if config is None:
             config = ConfiguracaoEvento(evento_id=evento.id)
             session.add(config)
-        from datetime import datetime, timezone
-        config.data_fechamento = datetime.now(timezone.utc)
+        config.data_fechamento = datetime.now(UTC)
 
-        # Zera estoque de produtos não-perenes nos locais do evento
+        # Preserva subestoques de locais globais (evento_id IS NULL); zera apenas locais legados do evento
         locais_result = await session.execute(
             select(LocalVenda.id).where(LocalVenda.evento_id == evento.id)
         )
@@ -106,7 +139,7 @@ class ConfiguracaoService:
     async def update(
         session: AsyncSession,
         config: ConfiguracaoSistema,
-        payload: dict,
+        payload: dict[str, Any],
     ) -> ConfiguracaoSistema:
         for k, v in payload.items():
             if v is not None:
@@ -131,7 +164,7 @@ class ConfiguracaoEventoService:
     async def update(
         session: AsyncSession,
         config: ConfiguracaoEvento,
-        payload: dict,
+        payload: dict[str, Any],
     ) -> ConfiguracaoEvento:
         for k, v in payload.items():
             if v is not None:
@@ -164,7 +197,7 @@ class CentroCustoService:
         return cc
 
     @staticmethod
-    async def create(session: AsyncSession, payload: dict) -> CentroCusto:
+    async def create(session: AsyncSession, payload: dict[str, Any]) -> CentroCusto:
         from app.core.models import CentroCusto
         cc = CentroCusto(**payload)
         session.add(cc)
@@ -172,7 +205,7 @@ class CentroCustoService:
         return cc
 
     @staticmethod
-    async def update(session: AsyncSession, cc: CentroCusto, payload: dict) -> CentroCusto:
+    async def update(session: AsyncSession, cc: CentroCusto, payload: dict[str, Any]) -> CentroCusto:
         for k, v in payload.items():
             if v is not None:
                 setattr(cc, k, v)
@@ -209,11 +242,21 @@ class UserService:
         return user
 
     @staticmethod
-    async def get_scopes(session: AsyncSession, user_id: int) -> list[str]:
-        """Retorna scopes do usuário a partir das novas tabelas de permissão + roles."""
-        from app.core.models import Permission, UserPermission, UserRole, RolePermission
+    async def count_active_superusers(
+        session: AsyncSession, *, exclude_user_id: int | None = None
+    ) -> int:
+        stmt = select(func.count()).select_from(User).where(
+            User.is_active.is_(True), User.is_superuser.is_(True)
+        )
+        if exclude_user_id is not None:
+            stmt = stmt.where(User.id != exclude_user_id)
+        return int((await session.execute(stmt)).scalar() or 0)
 
-        # Scopes diretos do usuário
+    @staticmethod
+    async def get_scopes(session: AsyncSession, user_id: int) -> list[str]:
+        """Retorna scopes do usuário a partir das tabelas de permissão + roles."""
+        from app.core.models import Permission, RolePermission, UserPermission, UserRole
+
         direct = await session.execute(
             select(Permission.scope)
             .join(UserPermission, UserPermission.permission_id == Permission.id)
@@ -221,7 +264,6 @@ class UserService:
         )
         scopes = set(direct.scalars().all())
 
-        # Scopes via roles
         role_perms = await session.execute(
             select(Permission.scope)
             .join(RolePermission, RolePermission.permission_id == Permission.id)
@@ -230,15 +272,19 @@ class UserService:
         )
         scopes.update(role_perms.scalars().all())
 
-        # Sempre incluir core:read se o usuário tiver alguma permissão
+        # Quem possui <mod>:write implicitamente possui <mod>:read
+        for scope in list(scopes):
+            if scope.endswith(":write"):
+                scopes.add(f"{scope.removesuffix(':write')}:read")
+
         if scopes:
             scopes.add("core:read")
         return sorted(scopes)
 
     @staticmethod
-    async def create(session: AsyncSession, payload: dict) -> User:
-        from app.core.models import User, Group
+    async def create(session: AsyncSession, payload: dict[str, Any]) -> User:
         from app.auth.passwords import hash_password
+        from app.core.models import Group, User
         user = User(
             username=payload["username"],
             first_name=payload.get("first_name", ""),
@@ -251,18 +297,18 @@ class UserService:
         )
         if payload.get("group_ids"):
             groups = await session.execute(select(Group).where(Group.id.in_(payload["group_ids"])))
-            user.groups = groups.scalars().all()
+            user.groups = list(groups.scalars().all())
         session.add(user)
         await session.flush()
         return user
 
     @staticmethod
-    async def update(session: AsyncSession, user: User, payload: dict) -> User:
+    async def update(session: AsyncSession, user: User, payload: dict[str, Any]) -> User:
         from app.core.models import Group
         for k, v in payload.items():
             if k == "group_ids" and v is not None:
                 groups = await session.execute(select(Group).where(Group.id.in_(v)))
-                user.groups = groups.scalars().all()
+                user.groups = list(groups.scalars().all())
             elif v is not None:
                 setattr(user, k, v)
         await session.flush()
@@ -286,8 +332,7 @@ class AuditLogService:
         status_code: int | None = None,
         data_inicio: str | None = None,
         data_fim: str | None = None,
-    ) -> tuple[Sequence, int]:
-        from app.core.models import AuditLog
+    ) -> tuple[Sequence[AuditLog], int]:
         base = select(AuditLog)
         if user_id is not None:
             base = base.where(AuditLog.user_id == user_id)
@@ -296,13 +341,12 @@ class AuditLogService:
         if status_code is not None:
             base = base.where(AuditLog.status_code == status_code)
         if data_inicio is not None:
-            base = base.where(AuditLog.created_at >= data_inicio)
+            base = base.where(AuditLog.created_at >= _parse_audit_datetime(data_inicio, end_of_day=False))
         if data_fim is not None:
-            base = base.where(AuditLog.created_at <= data_fim)
+            base = base.where(AuditLog.created_at <= _parse_audit_datetime(data_fim, end_of_day=True))
 
-        # count first
         count_q = select(func.count()).select_from(base.subquery())
-        total = (await session.execute(count_q)).scalar() or 0
+        total = int((await session.execute(count_q)).scalar() or 0)
 
         base = base.order_by(AuditLog.created_at.desc()).offset((page - 1) * page_size).limit(page_size)
         items = (await session.execute(base)).scalars().all()

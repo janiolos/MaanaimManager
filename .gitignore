@@ -19,3 +19,9 @@ data/postgres
 
 staticfiles
 backups/
+media/
+*.egg-info/
+.ruff_cache/
+.mypy_cache/
+node_modules/
+frontend/dist/

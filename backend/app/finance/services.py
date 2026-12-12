@@ -3,20 +3,21 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import case, func, select
 from sqlalchemy.exc import NoResultFound
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.models import Evento
 from app.finance.models import (
     CategoriaFinanceira,
     ContaCaixa,
     LancamentoFinanceiro,
 )
 from app.finance.schemas import LancamentoCreate, LancamentoUpdate
-from app.core.models import Evento
 
 
 class CategoriaService:
@@ -45,7 +46,7 @@ class CategoriaService:
     async def update(
         session: AsyncSession,
         cat: CategoriaFinanceira,
-        payload: dict,
+        payload: dict[str, Any],
     ) -> CategoriaFinanceira:
         for k, v in payload.items():
             if v is not None:
@@ -85,7 +86,7 @@ class ContaService:
     async def update(
         session: AsyncSession,
         conta: ContaCaixa,
-        payload: dict,
+        payload: dict[str, Any],
     ) -> ContaCaixa:
         for k, v in payload.items():
             if v is not None:
@@ -204,7 +205,7 @@ class LancamentoService:
         for key, value in data.items():
             setattr(lancamento, key, value)
         lancamento.atualizado_por_id = user_id
-        lancamento.atualizado_em = datetime.utcnow()
+        lancamento.atualizado_em = datetime.now(UTC)
         await session.flush()
         return lancamento
 
@@ -222,231 +223,81 @@ class LancamentoService:
         session: AsyncSession,
         evento_id: int,
     ) -> dict[str, object]:
-        """KPIs agregados por evento - equivalente a apps/finance/views/dashboard.py."""
-        stmt = select(LancamentoFinanceiro).where(LancamentoFinanceiro.evento_id == evento_id)
-        lancs = (await session.execute(stmt)).scalars().all()
+        """KPIs agregados em SQL por evento."""
+        totals_row = (
+            await session.execute(
+                select(
+                    func.coalesce(
+                        func.sum(
+                            case(
+                                (LancamentoFinanceiro.tipo == LancamentoFinanceiro.RECEITA, LancamentoFinanceiro.valor),
+                                else_=0,
+                            )
+                        ),
+                        0,
+                    ).label("receitas"),
+                    func.coalesce(
+                        func.sum(
+                            case(
+                                (LancamentoFinanceiro.tipo == LancamentoFinanceiro.DESPESA, LancamentoFinanceiro.valor),
+                                else_=0,
+                            )
+                        ),
+                        0,
+                    ).label("despesas"),
+                    func.count(LancamentoFinanceiro.id).label("total_lancamentos"),
+                ).where(LancamentoFinanceiro.evento_id == evento_id)
+            )
+        ).one()
 
-        receitas = sum((l.valor for l in lancs if l.tipo == LancamentoFinanceiro.RECEITA), Decimal("0"))
-        despesas = sum((l.valor for l in lancs if l.tipo == LancamentoFinanceiro.DESPESA), Decimal("0"))
+        receitas = Decimal(str(totals_row.receitas or 0))
+        despesas = Decimal(str(totals_row.despesas or 0))
+        total_lancamentos = int(totals_row.total_lancamentos or 0)
 
-        por_forma: dict[str, Decimal] = {}
-        por_cat: dict[str, Decimal] = {}
-        for l in lancs:
-            por_forma[l.forma_pagamento] = por_forma.get(l.forma_pagamento, Decimal("0")) + l.valor
-            if l.categoria is not None:
-                nome = l.categoria.nome
-                por_cat[nome] = por_cat.get(nome, Decimal("0")) + l.valor
+        forma_rows = (
+            await session.execute(
+                select(
+                    LancamentoFinanceiro.forma_pagamento,
+                    func.coalesce(func.sum(LancamentoFinanceiro.valor), 0).label("total"),
+                )
+                .where(LancamentoFinanceiro.evento_id == evento_id)
+                .group_by(LancamentoFinanceiro.forma_pagamento)
+            )
+        ).all()
+        por_forma: dict[str, Decimal] = {
+            row.forma_pagamento: Decimal(str(row.total or 0)) for row in forma_rows
+        }
+
+        cat_rows = (
+            await session.execute(
+                select(
+                    CategoriaFinanceira.nome,
+                    func.coalesce(func.sum(LancamentoFinanceiro.valor), 0).label("total"),
+                )
+                .join(CategoriaFinanceira, LancamentoFinanceiro.categoria_id == CategoriaFinanceira.id)
+                .where(LancamentoFinanceiro.evento_id == evento_id)
+                .group_by(CategoriaFinanceira.nome)
+            )
+        ).all()
+        por_cat: dict[str, Decimal] = {row.nome: Decimal(str(row.total or 0)) for row in cat_rows}
 
         return {
             "receitas": receitas,
             "despesas": despesas,
             "saldo": receitas - despesas,
-            "total_lancamentos": len(lancs),
+            "total_lancamentos": total_lancamentos,
             "por_forma_pagamento": por_forma,
             "por_categoria": por_cat,
         }
 
 
-class ReportService:
-    """Relatórios financeiros — DRE, fluxo de caixa, conciliação, relatório oficial."""
+from app.finance.annual_report_service import AnnualReportService  # noqa: E402
+from app.finance.report_service import ReportService  # noqa: E402
 
-    @staticmethod
-    def _build_base_stmt(evento_id: int, *, data_inicio: date | None = None, data_fim: date | None = None):
-        stmt = select(LancamentoFinanceiro).where(LancamentoFinanceiro.evento_id == evento_id)
-        if data_inicio:
-            stmt = stmt.where(LancamentoFinanceiro.data >= data_inicio)
-        if data_fim:
-            stmt = stmt.where(LancamentoFinanceiro.data <= data_fim)
-        return stmt
-
-    @staticmethod
-    async def dre(
-        session: AsyncSession,
-        evento_id: int,
-        *,
-        data_inicio: date | None = None,
-        data_fim: date | None = None,
-    ) -> dict[str, object]:
-        """DRE — agrega receitas/despesas por categoria, com total e margem."""
-        # Totais
-        rec_agg = await session.execute(
-            select(func.coalesce(func.sum(LancamentoFinanceiro.valor), 0))
-            .where(LancamentoFinanceiro.evento_id == evento_id, LancamentoFinanceiro.tipo == LancamentoFinanceiro.RECEITA)
-        )
-        total_receitas = rec_agg.scalar_one()
-
-        desp_agg = await session.execute(
-            select(func.coalesce(func.sum(LancamentoFinanceiro.valor), 0))
-            .where(LancamentoFinanceiro.evento_id == evento_id, LancamentoFinanceiro.tipo == LancamentoFinanceiro.DESPESA)
-        )
-        total_despesas = desp_agg.scalar_one()
-
-        resultado = total_receitas - total_despesas
-        margem = (float(resultado) / float(total_receitas)) * 100 if total_receitas else None
-
-        # Agrupa receitas/despesas por categoria via join
-        rows = await session.execute(
-            select(
-                LancamentoFinanceiro.tipo,
-                func.coalesce(CategoriaFinanceira.nome, "Sem categoria").label("cat_nome"),
-                func.sum(LancamentoFinanceiro.valor).label("total"),
-            )
-            .join(CategoriaFinanceira, LancamentoFinanceiro.categoria_id == CategoriaFinanceira.id)
-            .where(LancamentoFinanceiro.evento_id == evento_id)
-            .group_by(LancamentoFinanceiro.tipo, CategoriaFinanceira.nome)
-            .order_by(func.sum(LancamentoFinanceiro.valor).desc())
-        )
-        receitas_cat, despesas_cat = [], []
-        for row in rows:
-            item = {"categoria": row.cat_nome, "total": row.total}
-            if row.tipo == LancamentoFinanceiro.RECEITA:
-                receitas_cat.append(item)
-            else:
-                despesas_cat.append(item)
-
-        return {
-            "data_inicio": data_inicio,
-            "data_fim": data_fim,
-            "total_receitas": total_receitas,
-            "total_despesas": total_despesas,
-            "resultado_liquido": resultado,
-            "margem_percentual": margem,
-            "receitas_por_categoria": receitas_cat,
-            "despesas_por_categoria": despesas_cat,
-        }
-
-    @staticmethod
-    async def cash_flow(
-        session: AsyncSession,
-        evento_id: int,
-        *,
-        data_inicio: date | None = None,
-        data_fim: date | None = None,
-    ) -> dict[str, object]:
-        """Fluxo de caixa diário com saldo acumulado."""
-        base = ReportService._build_base_stmt(evento_id, data_inicio=data_inicio, data_fim=data_fim)
-
-        rows = await session.execute(
-            select(
-                LancamentoFinanceiro.data,
-                func.coalesce(
-                    func.sum(case((LancamentoFinanceiro.tipo == LancamentoFinanceiro.RECEITA, LancamentoFinanceiro.valor), else_=0)),
-                    0,
-                ).label("receitas"),
-                func.coalesce(
-                    func.sum(case((LancamentoFinanceiro.tipo == LancamentoFinanceiro.DESPESA, LancamentoFinanceiro.valor), else_=0)),
-                    0,
-                ).label("despesas"),
-            )
-            .where(LancamentoFinanceiro.evento_id == evento_id)
-            .group_by(LancamentoFinanceiro.data)
-            .order_by(LancamentoFinanceiro.data)
-        )
-
-        linhas = []
-        saldo_acum = Decimal("0")
-        for row in rows:
-            saldo_dia = row.receitas - row.despesas
-            saldo_acum += saldo_dia
-            linhas.append({
-                "data": row.data,
-                "receitas": row.receitas,
-                "despesas": row.despesas,
-                "saldo_dia": saldo_dia,
-                "saldo_acumulado": saldo_acum,
-            })
-
-        total_rec = sum(l["receitas"] for l in linhas)
-        total_desp = sum(l["despesas"] for l in linhas)
-
-        return {
-            "linhas": linhas,
-            "total_receitas": total_rec,
-            "total_despesas": total_desp,
-            "saldo_final": saldo_acum,
-        }
-
-    @staticmethod
-    async def reconciliation(
-        session: AsyncSession,
-        evento_id: int,
-        *,
-        data_inicio: date | None = None,
-        data_fim: date | None = None,
-    ) -> dict[str, object]:
-        """Conciliação por forma de pagamento."""
-        rows = await session.execute(
-            select(
-                LancamentoFinanceiro.forma_pagamento,
-                LancamentoFinanceiro.tipo,
-                func.sum(LancamentoFinanceiro.valor).label("total"),
-            )
-            .where(LancamentoFinanceiro.evento_id == evento_id)
-            .group_by(LancamentoFinanceiro.forma_pagamento, LancamentoFinanceiro.tipo)
-        )
-
-        aggr: dict[str, dict[str, Decimal]] = {}
-        for row in rows:
-            entry = aggr.setdefault(row.forma_pagamento, {"receitas": Decimal("0"), "despesas": Decimal("0")})
-            if row.tipo == LancamentoFinanceiro.RECEITA:
-                entry["receitas"] += row.total
-            else:
-                entry["despesas"] += row.total
-
-        linhas = []
-        total_rec = Decimal("0")
-        total_desp = Decimal("0")
-        for forma in sorted(aggr):
-            rec = aggr[forma]["receitas"]
-            desp = aggr[forma]["despesas"]
-            total_rec += rec
-            total_desp += desp
-            linhas.append({
-                "forma_pagamento": forma,
-                "receitas": rec,
-                "despesas": desp,
-                "total": rec - desp,
-            })
-
-        return {
-            "linhas": linhas,
-            "total_receitas": total_rec,
-            "total_despesas": total_desp,
-            "saldo": total_rec - total_desp,
-        }
-
-    @staticmethod
-    async def official_report(
-        session: AsyncSession,
-        evento_id: int,
-        *,
-        data_inicio: date | None = None,
-        data_fim: date | None = None,
-    ) -> dict[str, object]:
-        """Relatório oficial — listagem completa com totais, para impressão."""
-        base = ReportService._build_base_stmt(evento_id, data_inicio=data_inicio, data_fim=data_fim)
-
-        receitas_rows = await session.execute(
-            base.where(LancamentoFinanceiro.tipo == LancamentoFinanceiro.RECEITA)
-            .order_by(LancamentoFinanceiro.data, LancamentoFinanceiro.id)
-        )
-        despesas_rows = await session.execute(
-            base.where(LancamentoFinanceiro.tipo == LancamentoFinanceiro.DESPESA)
-            .order_by(LancamentoFinanceiro.data, LancamentoFinanceiro.id)
-        )
-
-        receitas = receitas_rows.scalars().all()
-        despesas = despesas_rows.scalars().all()
-
-        total_rec = sum((l.valor for l in receitas), Decimal("0"))
-        total_desp = sum((l.valor for l in despesas), Decimal("0"))
-
-        return {
-            "receitas": [{"id": l.id, "data": l.data, "descricao": l.descricao, "categoria": l.categoria.nome if l.categoria else "", "valor": l.valor, "forma_pagamento": l.forma_pagamento} for l in receitas],
-            "despesas": [{"id": l.id, "data": l.data, "descricao": l.descricao, "categoria": l.categoria.nome if l.categoria else "", "valor": l.valor, "forma_pagamento": l.forma_pagamento} for l in despesas],
-            "total_receitas": total_rec,
-            "total_despesas": total_desp,
-            "saldo": total_rec - total_desp,
-            "data_inicio": data_inicio,
-            "data_fim": data_fim,
-        }
+__all__ = [
+    "AnnualReportService",
+    "CategoriaService",
+    "ContaService",
+    "LancamentoService",
+    "ReportService",
+]

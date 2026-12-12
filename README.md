@@ -12,7 +12,8 @@ O projeto cobre os módulos operacionais centrais:
 - estoque central;
 - hospedagem em chalés;
 - PDV com subestoque por local de venda;
-- integração financeira das vendas do PDV.
+- integração financeira consolidada por turno de caixa do PDV;
+- gestão de voluntários (`voluntarios`).
 
 Locais de venda atualmente tratados no domínio do PDV:
 
@@ -28,7 +29,7 @@ Locais de venda atualmente tratados no domínio do PDV:
 | Backend | Python 3.13, FastAPI, SQLAlchemy 2 async, Alembic, Pydantic v2 |
 | Frontend | React 19, TypeScript, Vite, TailwindCSS, shadcn/ui, Zustand, TanStack Query |
 | Banco | PostgreSQL 16 |
-| Autenticação | JWT com refresh cookie e escopos derivados dos grupos legados |
+| Autenticação | JWT (`PyJWT`) com refresh cookie `HttpOnly`, rate limit no login e RBAC em banco |
 | PDF | WeasyPrint |
 | Infra local | Docker Compose + Caddy |
 
@@ -71,6 +72,7 @@ MaanaimManager/
 | Inventory | OK | OK | produtos, entradas, requisições, cotações e fornecedores |
 | Lodging | OK | OK | chalés, reservas, ações e mapa |
 | POS | OK | OK | locais, famílias, subestoque, transferências, vendas e caixa |
+| Volunteers | OK | OK | cadastro e gestão de voluntários |
 
 ## Regras importantes já implementadas
 
@@ -85,8 +87,8 @@ MaanaimManager/
 Pré-requisitos:
 
 - Docker com `docker compose`;
-- arquivo `backend/.env` configurado;
-- opcionalmente `.env.v2` ou variáveis exportadas no shell para customizar nomes/portas.
+- arquivo `.env` na raiz configurado (use `.env.v2.example` como base);
+- `JWT_SECRET_KEY` aleatória com no mínimo 32 caracteres em `ENVIRONMENT=prod`.
 
 Comando:
 
@@ -123,12 +125,45 @@ npm run dev
 
 Em desenvolvimento, o frontend usa a configuração de `VITE_API_BASE_URL` para acessar a API.
 
+## Testes e Qualidade
+
+### Backend
+
+```bash
+cd backend
+ruff check app tests
+mypy app
+pytest -v
+```
+
+### Frontend
+
+```bash
+cd frontend
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
 ## Operação
 
 Backup manual do banco:
 
 ```bash
 ./scripts/backup.sh
+```
+
+Restauração guiada (com confirmação, parada do backend e `ON_ERROR_STOP=1`):
+
+```bash
+./scripts/restore.sh backups/db/<arquivo>.sql.gz
+```
+
+Smoke test pós-deploy:
+
+```bash
+./scripts/smoke_test.sh http://127.0.0.1:8090
 ```
 
 Os arquivos são gravados em `backups/db/`. Se `BACKUP_S3_BUCKET` estiver configurado, o script também envia o dump para S3.

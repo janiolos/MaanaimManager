@@ -69,8 +69,29 @@ async def seed(dsn: str, username: str, email: str, password: str) -> None:
         else:
             print("ℹ️  Grupo 'Admin' não encontrado — ignorando")
 
+        # Atribuir papel RBAC Administrador (se tabela role existir)
+        role_exists = await conn.execute(
+            text("SELECT to_regclass('public.role')")
+        )
+        if role_exists.scalar():
+            role_row = (
+                await conn.execute(
+                    text("SELECT id FROM role WHERE nome = :n"), {"n": "Administrador"}
+                )
+            ).fetchone()
+            if role_row:
+                await conn.execute(
+                    text("""
+                        INSERT INTO user_role (user_id, role_id)
+                        VALUES (:uid, :rid)
+                        ON CONFLICT DO NOTHING
+                    """),
+                    {"uid": user_id, "rid": role_row[0]},
+                )
+                print("✅ Papel RBAC 'Administrador' atribuído")
+
     await engine.dispose()
-    print("\n🎉 Pronto! Login: /api/v1/auth/login com username='{username}'")
+    print(f"\n🎉 Pronto! Login: /api/v1/auth/login com username='{username}'")
 
 
 async def main():
