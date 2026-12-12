@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { api } from "@/lib/api";
+import { api, openAuthenticatedFile } from "@/lib/api";
 import { formatBRL, formatDate } from "@/lib/utils";
 import { cn } from "@/lib/utils";
 import {
@@ -222,17 +222,20 @@ export function FinanceListPage() {
                             {l.anexos && l.anexos.length > 0 && (
                               <div className="flex flex-wrap gap-1 mt-1">
                                 {l.anexos.map((a) => (
-                                  <a
+                                  <button
                                     key={a.id}
-                                    href={`/media/${a.arquivo}`}
-                                    target="_blank"
-                                    rel="noreferrer"
+                                    type="button"
+                                    onClick={() =>
+                                      openAuthenticatedFile(`/finance/anexos/${a.id}/download`).catch(() =>
+                                        toast.error("Falha ao abrir anexo")
+                                      )
+                                    }
                                     className="inline-flex items-center gap-1 text-[11px] text-mm-primary hover:underline bg-mm-primary/5 hover:bg-mm-primary/10 px-1.5 py-0.5 rounded border border-mm-primary/10 transition-colors"
                                     title={a.descricao}
                                   >
                                     <Paperclip size={10} />
                                     <span className="max-w-[120px] truncate">{a.descricao}</span>
-                                  </a>
+                                  </button>
                                 ))}
                               </div>
                             )}

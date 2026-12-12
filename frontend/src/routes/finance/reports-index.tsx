@@ -1,10 +1,16 @@
-import { BarChart3, DollarSign, PiggyBank, ScrollText } from "lucide-react";
+import { BarChart3, CalendarRange, DollarSign, PiggyBank, ScrollText } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
 const reports = [
+  {
+    path: "/finance/relatorios/anual",
+    icon: CalendarRange,
+    title: "Relatório Anual",
+    desc: "Resultados consolidados de todos os eventos do ano",
+  },
   {
     path: "/finance/relatorios/dre",
     icon: BarChart3,

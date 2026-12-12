@@ -21,6 +21,14 @@ EXPECTED_TABLES = {
     "core_centrocusto",
     "core_auditlog",
     "core_configuracaosistema",
+    "core_configuracaoevento",
+    "core_voluntario",
+    # rbac v2
+    "permission",
+    "role",
+    "role_permission",
+    "user_permission",
+    "user_role",
     # finance
     "finance_categoriafinanceira",
     "finance_contacaixa",
@@ -43,6 +51,16 @@ EXPECTED_TABLES = {
     "lodging_chale",
     "lodging_reservachale",
     "lodging_acaochale",
+    # pos
+    "pos_localvenda",
+    "pos_turnocaixa",
+    "pos_familiavenda",
+    "pos_produtolocal",
+    "pos_entradaestquelocal",
+    "pos_transferenciaestoquelocal",
+    "pos_vendamobile",
+    "pos_pagamentovenda",
+    "pos_itemvendamobile",
 }
 
 COLUMN_OVERRIDES = {
@@ -73,13 +91,11 @@ async def verify(dsn: str) -> list[str]:
         # 2. Verificar tabelas esperadas
         missing = EXPECTED_TABLES - existing
         extra = existing - EXPECTED_TABLES - {
+            "alembic_version",
             "django_migrations", "django_content_type",
             "django_session", "auth_permission",
             "auth_user_user_permissions", "auth_group_permissions",
             "notifications_reminderconfig",
-            "pos_localvenda", "pos_familiavenda", "pos_produtolocal",
-            "pos_entradaestquelocal", "pos_vendamobile",
-            "pos_pagamentovenda", "pos_itemvendamobile",
         }
 
         if missing:
@@ -162,7 +178,7 @@ async def verify(dsn: str) -> list[str]:
         for row in result.fetchall():
             table, col, dtype = row
             if col == "id" and dtype == "integer" and table in EXPECTED_TABLES:
-                errors.append(f"ℹ️  {table}.id é integer (AutoField Django) — OK, compatível")
+                print(f"ℹ️  {table}.id é integer (AutoField Django) — OK, compatível")
 
         # 6. Verificar tipo de coluna arquivo
         result = await conn.execute(

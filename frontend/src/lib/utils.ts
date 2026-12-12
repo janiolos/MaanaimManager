@@ -36,3 +36,13 @@ export function formatDate(iso: string | Date): string {
     year: "numeric",
   }).format(date);
 }
+
+/** Escapa caracteres especiais HTML para evitar DOM XSS em documentos de impressão. */
+export function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}

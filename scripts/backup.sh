@@ -9,22 +9,28 @@ set -a
 source .env
 set +a
 
-PROJECT_NAME="${PROJECT_NAME:-eventa}"
+PROJECT_NAME="${PROJECT_NAME:-maanaim}"
 BACKUP_DIR_HOST="./backups/db"
 TIMESTAMP="$(date +%Y%m%d_%H%M)"
 OUT_FILE="${BACKUP_DIR_HOST}/${TIMESTAMP}_${PROJECT_NAME}.sql.gz"
+TMP_FILE="${OUT_FILE}.tmp"
+
+cleanup() {
+  rm -f "$TMP_FILE"
+}
+trap cleanup EXIT
 
 mkdir -p "$BACKUP_DIR_HOST"
 
 echo "[INFO] Iniciando backup do banco..."
-docker compose -f docker-compose.v2.yml exec -T db pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" | gzip -c > "$OUT_FILE"
+docker compose -f docker-compose.v2.yml exec -T db pg_dump --no-owner --no-privileges -U "$POSTGRES_USER" -d "$POSTGRES_DB" | gzip -c > "$TMP_FILE"
 
-if [[ ! -s "$OUT_FILE" ]]; then
+if [[ ! -s "$TMP_FILE" ]]; then
   echo "[ERRO] Backup inválido: arquivo vazio ou inexistente."
-  rm -f "$OUT_FILE"
   exit 1
 fi
 
+mv "$TMP_FILE" "$OUT_FILE"
 echo "[INFO] Backup local criado: $OUT_FILE"
 
 if [[ -n "${BACKUP_S3_BUCKET:-}" ]]; then

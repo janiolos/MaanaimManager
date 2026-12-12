@@ -11,7 +11,8 @@ The current product scope centers on event-based operations for a spiritual retr
 - central inventory plus local subinventory for POS;
 - lodging in chalets;
 - POS operation for cantina, fazendinha, livraria and secretaria;
-- administrative screens and permissions.
+- volunteer management (`volunteers`);
+- administrative screens and RBAC permissions (`permission`, `role`, `user_role`, `user_permission`).
 
 ## Agent Guidelines & Optimization
 
@@ -38,7 +39,7 @@ To maximize efficiency, reduce token usage, and save processing time, the agent 
 | Backend | Python 3.13, FastAPI, SQLAlchemy 2.0 async, Alembic, Pydantic v2 |
 | Frontend | React 19, TypeScript, Vite, TailwindCSS, shadcn/ui, Zustand, TanStack Query, react-hook-form, zod |
 | Database | PostgreSQL 16 |
-| Auth | JWT + refresh cookie, scopes derived from legacy groups |
+| Auth | JWT + HttpOnly refresh cookie, RBAC scopes in PostgreSQL |
 | Reports | PDF via WeasyPrint, CSV export |
 | Infra | Docker Compose v2 + Caddy |
 
@@ -101,6 +102,7 @@ MaanaimManager/
 | Inventory | OK | OK | products, stock flows, requests, quotes, suppliers |
 | Lodging | OK | OK | chalets, reservations, actions, map |
 | POS | OK | OK | locals, families, local products, transfers, sales, cash shift |
+| Volunteers | OK | OK | volunteer CRUD (`core_voluntario`) |
 
 ## Key Decisions
 

@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from jose import JWTError, jwt
+import jwt
+from jwt import InvalidTokenError as PyJWTError
 
 from app.config import settings
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def create_access_token(
@@ -54,10 +55,11 @@ def create_refresh_token(subject: int) -> str:
 def decode_token(token: str) -> dict[str, Any]:
     """Decodifica e valida qualquer token - retorna payload."""
     try:
-        return jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
-    except JWTError as exc:
+        decoded = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+        return dict(decoded)
+    except PyJWTError as exc:
         raise InvalidTokenError(str(exc)) from exc
 
 
 class InvalidTokenError(Exception):
-    """Token JWT inválido expirou ou assinatura incorreta."""
+    """Token JWT inválido, expirado ou assinatura incorreta."""

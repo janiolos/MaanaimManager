@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.models import Evento
 
@@ -172,11 +172,11 @@ class UserOut(BaseModel):
 
 
 class UserCreate(BaseModel):
-    username: str
+    username: str = Field(min_length=2, max_length=150)
     first_name: str = ""
     last_name: str = ""
     email: str = ""
-    password: str
+    password: str = Field(min_length=8, max_length=128)
     is_active: bool = True
     is_superuser: bool = False
     is_staff: bool = False
@@ -195,7 +195,7 @@ class UserUpdate(BaseModel):
 
 
 class PasswordResetPayload(BaseModel):
-    password: str
+    password: str = Field(min_length=8, max_length=128)
 
 
 class PermissionOut(BaseModel):

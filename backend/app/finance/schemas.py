@@ -225,3 +225,46 @@ class OfficialReportOut(BaseModel):
     saldo: Decimal
     data_inicio: date | None = None
     data_fim: date | None = None
+
+
+class AnnualEventRow(BaseModel):
+    evento_id: int
+    nome: str
+    data_inicio: datetime
+    data_fim: datetime
+    status: str
+    ativo: bool
+    total_receitas: Decimal
+    total_despesas: Decimal
+    resultado_liquido: Decimal
+    margem_percentual: float | None = None
+    qtd_lancamentos: int
+
+
+class AnnualMonthLine(BaseModel):
+    mes: int
+    mes_label: str
+    qtd_eventos: int
+    total_receitas: Decimal
+    total_despesas: Decimal
+    resultado_liquido: Decimal
+
+
+class AnnualReportOut(BaseModel):
+    ano: int
+    anos_disponiveis: list[int] = []
+    incluir_inativos: bool = True
+    total_eventos: int
+    eventos_positivos: int
+    eventos_negativos: int
+    total_lancamentos: int
+    total_receitas: Decimal
+    total_despesas: Decimal
+    resultado_liquido: Decimal
+    margem_percentual: float | None = None
+    ticket_medio_resultado: Decimal
+    eventos: list[AnnualEventRow] = []
+    por_mes: list[AnnualMonthLine] = []
+    receitas_por_categoria: list[DRELine] = []
+    despesas_por_categoria: list[DRELine] = []
+    por_forma_pagamento: list[ConciliacaoLine] = []

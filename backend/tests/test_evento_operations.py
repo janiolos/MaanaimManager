@@ -1,21 +1,19 @@
 """Testes unitários do módulo de Eventos (core) e integrações de encerramento."""
 
-from datetime import date, datetime, timezone
 from decimal import Decimal
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from sqlalchemy.exc import NoResultFound
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.models import Evento, ConfiguracaoEvento
+from app.core.models import ConfiguracaoEvento, Evento
 from app.core.schemas import EventoCreate, EventoUpdate
 from app.core.services import EventoService
-
-from app.finance.services import LancamentoService
 from app.finance.schemas import LancamentoCreate
-from app.lodging.services import ReservaChaleService, AcaoChaleService
-from app.lodging.schemas import ReservaCreate, AcaoCreate
+from app.finance.services import LancamentoService
+from app.lodging.schemas import AcaoCreate, ReservaCreate
+from app.lodging.services import AcaoChaleService, ReservaChaleService
 
 
 @pytest.mark.asyncio
@@ -109,6 +107,9 @@ async def test_encerrar_evento() -> None:
     session = AsyncMock(spec=AsyncSession)
     evento = Evento(id=5, nome="Retiro a ser Encerrado", status="EM_ANDAMENTO", fechado=False)
 
+    mock_turnos_result = MagicMock()
+    mock_turnos_result.scalar_one.return_value = 0
+
     mock_config = ConfiguracaoEvento(evento_id=5, permite_vendas_pos=True)
     mock_config_result = MagicMock()
     mock_config_result.scalar_one_or_none.return_value = mock_config
@@ -125,6 +126,7 @@ async def test_encerrar_evento() -> None:
     mock_pl_result.scalars.return_value.all.return_value = [mock_pl]
 
     session.execute.side_effect = [
+        mock_turnos_result,
         mock_config_result,
         mock_local_result,
         mock_pl_result,
@@ -137,6 +139,20 @@ async def test_encerrar_evento() -> None:
     assert mock_config.data_fechamento is not None
     assert mock_pl.estoque_atual == Decimal("0.00")
     assert session.flush.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_encerrar_evento_bloqueia_com_turno_aberto() -> None:
+    session = AsyncMock(spec=AsyncSession)
+    evento = Evento(id=6, nome="Retiro com Caixa Aberto", status="EM_ANDAMENTO", fechado=False)
+
+    mock_turnos_result = MagicMock()
+    mock_turnos_result.scalar_one.return_value = 2
+    session.execute.return_value = mock_turnos_result
+
+    with pytest.raises(ValueError, match="caixas abertos"):
+        await EventoService.encerrar(session, evento, user_id=9)
+    assert evento.fechado is False
 
 
 @pytest.mark.asyncio

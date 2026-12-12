@@ -2,24 +2,24 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from collections.abc import Callable, Coroutine
+from typing import Annotated, Any
 
 from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import InvalidTokenError, decode_token
-from app.auth.scopes import groups_to_scopes
 from app.core.models import User
 from app.db.session import get_session
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
-async def get_current_user(
+async def get_access_token_payload(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
-    session: Annotated[AsyncSession, Depends(get_session)],
-) -> User:
+) -> dict[str, Any]:
+    """Decodifica o Bearer access token uma única vez por request (cacheado pelo DI do FastAPI)."""
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -37,19 +37,26 @@ async def get_current_user(
         ) from exc
 
     if payload.get("type") != "access":
-        raise HTTPException(status_code=401, detail="Tipo de token inesperado")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Tipo de token inesperado")
 
+    return payload
+
+
+async def get_current_user(
+    payload: Annotated[dict[str, Any], Depends(get_access_token_payload)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> User:
     sub = payload.get("sub")
     if not sub:
-        raise HTTPException(status_code=401, detail="Token sem subject")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token sem subject")
     try:
         user_id = int(sub)
     except (TypeError, ValueError) as exc:
-        raise HTTPException(status_code=401, detail="subject inválido") from exc
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="subject inválido") from exc
 
     user = await session.get(User, user_id)
     if user is None or not user.is_active:
-        raise HTTPException(status_code=401, detail="Usuário inexistente ou inativo")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Usuário inexistente ou inativo")
 
     return user
 
@@ -57,26 +64,26 @@ async def get_current_user(
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
-def require_scopes(*required: str):
+def require_scopes(*required: str) -> Callable[..., Coroutine[Any, Any, User]]:
     """Dependency factory: garante que o usuário possui todos os scopes listados.
 
-    Superuser bypassa (já vem com scopes administrativos no JWT).
+    Superuser bypassa. Permite também acesso de leitura (`<mod>:read`) quando o token
+    possui `<mod>:write`.
     """
 
     async def _checker(
         user: CurrentUser,
-        credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+        payload: Annotated[dict[str, Any], Depends(get_access_token_payload)],
     ) -> User:
-        scopes: list[str] = []
-        if credentials is not None:
-            try:
-                payload = decode_token(credentials.credentials)
-                scopes = payload.get("scopes", [])
-            except InvalidTokenError:
-                scopes = []
         if user.is_superuser:
             return user
-        missing = set(required) - set(scopes)
+        raw_scopes = payload.get("scopes", [])
+        scopes: set[str] = {str(s) for s in raw_scopes} if isinstance(raw_scopes, list) else set()
+        # Quem tem <mod>:write implicitamente pode <mod>:read
+        for scope in list(scopes):
+            if scope.endswith(":write"):
+                scopes.add(f"{scope.removesuffix(':write')}:read")
+        missing = set(required) - scopes
         if missing:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -103,17 +110,15 @@ async def require_admin_or_responsavel(
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> User:
     from app.core.models import Evento
+    from app.core.services import UserService
 
     evento = await session.get(Evento, evento_id)
     if evento is None:
         raise HTTPException(status_code=404, detail="Evento não encontrado")
 
-    if user.is_superuser:
-        return user
-    if evento.responsavel_geral_id == user.id:
+    if user.is_superuser or evento.responsavel_geral_id == user.id:
         return user
 
-    from app.core.services import UserService
     scopes = await UserService.get_scopes(session, user.id)
     if "admin:write" in scopes or "core:write" in scopes:
         return user

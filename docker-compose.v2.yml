@@ -25,6 +25,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      network: host
     container_name: ${PROJECT_NAME:-maanaim}_backend
     restart: unless-stopped
     env_file:
@@ -34,7 +35,7 @@ services:
       ENVIRONMENT: ${APP_ENV:-prod}
       TIMEZONE: ${TIMEZONE:-America/Sao_Paulo}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-changeme-generate-32-random-bytes}
-      BACKEND_CORS_ORIGINS: ${BACKEND_CORS_ORIGINS:-http://localhost:8090}
+      BACKEND_CORS_ORIGINS: '${BACKEND_CORS_ORIGINS:-["http://localhost:8090"]}'
     expose:
       - "8000"
     volumes:
@@ -55,6 +56,7 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      network: host
     container_name: ${PROJECT_NAME:-maanaim}_frontend
     restart: unless-stopped
     depends_on:
@@ -72,7 +74,6 @@ services:
       - "127.0.0.1:${HOST_PORT:-8090}:80"
     volumes:
       - ./caddy/Caddyfile.v2:/etc/caddy/Caddyfile:ro,Z
-      - backend_media:/srv/media:ro
       - caddy_data:/data:z
       - caddy_config:/config:z
     depends_on:

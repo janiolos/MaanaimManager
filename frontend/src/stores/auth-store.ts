@@ -39,16 +39,21 @@ export const useAuthStore = create<AuthState>()(
         const u = get().user;
         if (!u) return false;
         if (u.is_superuser) return true;
-        return u.scopes.includes(scope);
+        if (u.scopes.includes(scope)) return true;
+        if (scope.endsWith(":read")) {
+          const writeScope = `${scope.slice(0, -5)}:write`;
+          return u.scopes.includes(writeScope);
+        }
+        return false;
       },
       login: (token, user) => set({ accessToken: token, user }),
       logout: () => set({ user: null, accessToken: null }),
     }),
     {
-      // accessToken em memória? Persistente por enquanto para sobreviver a reload;
-      // em produção mudar para não persistir o access (só o refresh via cookie).
+      // Persiste apenas perfil do usuário; accessToken permanece apenas em memória
+      // e é renovado automaticamente via cookie HttpOnly no reload.
       name: "maanaim-auth",
-      partialize: (s) => ({ user: s.user, accessToken: s.accessToken }),
+      partialize: (s) => ({ user: s.user }),
     },
   ),
 );

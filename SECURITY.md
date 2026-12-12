@@ -20,9 +20,11 @@ Ação recomendada:
 
 ## 2. Situação atual da árvore
 
-- `.env` local existe em disco, mas não deve ser versionado;
-- a stack ativa usa `backend/.env` para o container do backend;
-- o arquivo `.env.v2.example` serve apenas como referência para variáveis de compose e ambiente.
+- `.env` local existe em disco (na raiz do repositório) e não deve ser versionado nem copiado para imagens Docker (`backend/.dockerignore`);
+- a stack ativa usa o `.env` da raiz no `docker-compose.v2.yml`;
+- o arquivo `.env.v2.example` serve apenas como referência para variáveis de compose e ambiente;
+- em `ENVIRONMENT=prod`, o backend recusa inicialização se `JWT_SECRET_KEY` for padrão (`changeme...`) ou tiver menos de 32 caracteres;
+- arquivos de mídia (comprovantes financeiros e relatórios de caixa) são servidos exclusivamente por endpoints autenticados da API (acesso direto `/media/*` bloqueado no Caddy).
 
 ## 3. Stack atual e impacto de credenciais
 

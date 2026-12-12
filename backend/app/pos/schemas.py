@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+
 class _BaseModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

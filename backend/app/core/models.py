@@ -49,12 +49,12 @@ class User(Base):
         lazy="selectin",
     )
 
-    roles: Mapped[list["Role"]] = relationship(
+    roles: Mapped[list[Role]] = relationship(
         secondary="user_role",
         lazy="selectin",
     )
 
-    user_permissions: Mapped[list["UserPermission"]] = relationship(
+    user_permissions: Mapped[list[UserPermission]] = relationship(
         lazy="selectin",
     )
 
@@ -218,7 +218,7 @@ class Role(Base):
     descricao: Mapped[str] = mapped_column(Text, default="", nullable=False)
     ativo: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
-    permissions: Mapped[list["Permission"]] = relationship(
+    permissions: Mapped[list[Permission]] = relationship(
         secondary="role_permission",
         lazy="selectin",
     )
@@ -239,7 +239,7 @@ class UserPermission(Base):
     user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("auth_user.id", ondelete="CASCADE"), nullable=False)
     permission_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("permission.id", ondelete="CASCADE"), nullable=False)
 
-    permission: Mapped["Permission"] = relationship(lazy="selectin")
+    permission: Mapped[Permission] = relationship(lazy="selectin")
 
 
 class UserRole(Base):
@@ -249,4 +249,4 @@ class UserRole(Base):
     user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("auth_user.id", ondelete="CASCADE"), nullable=False)
     role_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("role.id", ondelete="CASCADE"), nullable=False)
 
-    role: Mapped["Role"] = relationship(lazy="selectin", overlaps="roles")
+    role: Mapped[Role] = relationship(lazy="selectin", overlaps="roles")

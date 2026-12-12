@@ -14,15 +14,12 @@ from decimal import Decimal
 from sqlalchemy import (
     BigInteger,
     Boolean,
-    Column,
     Date,
     DateTime,
     ForeignKey,
     Integer,
     Numeric,
     String,
-    Table,
-    Text,
     UniqueConstraint,
     func,
 )
@@ -31,7 +28,6 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.models import Evento, User
 from app.db.base import Base
 from app.inventory.models import Produto
-
 
 # ---------------------------------------------------------------------------
 # Estrutura perene do PDV
@@ -74,8 +70,10 @@ class LocalVenda(Base):
     )
 
     evento: Mapped[Evento | None] = relationship(lazy="selectin")
-    familias: Mapped[list["FamiliaVenda"]] = relationship(back_populates="local", lazy="selectin")
-    produtos: Mapped[list["ProdutoLocal"]] = relationship(back_populates="local", lazy="selectin")
+    # Coleções reversas carregadas explicitamente com selectinload quando necessário,
+    # evitando cascata circular de queries em cada leitura de LocalVenda/TurnoCaixa.
+    familias: Mapped[list[FamiliaVenda]] = relationship(back_populates="local", lazy="raise_on_sql")
+    produtos: Mapped[list[ProdutoLocal]] = relationship(back_populates="local", lazy="raise_on_sql")
 
 
 class TurnoCaixa(Base):
@@ -97,7 +95,7 @@ class TurnoCaixa(Base):
     fechado: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     relatorio_pdf: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
-    local: Mapped["LocalVenda"] = relationship(lazy="selectin", foreign_keys=[local_id])
+    local: Mapped[LocalVenda] = relationship(lazy="raise_on_sql", foreign_keys=[local_id])
     aberto_por: Mapped[User] = relationship(lazy="selectin", foreign_keys=[aberto_por_id])
     fechado_por: Mapped[User | None] = relationship(lazy="selectin", foreign_keys=[fechado_por_id])
 
@@ -115,8 +113,8 @@ class FamiliaVenda(Base):
         UniqueConstraint("local_id", "nome", name="uniq_familia_local_nome"),
     )
 
-    local: Mapped["LocalVenda"] = relationship(back_populates="familias", lazy="selectin")
-    produtos: Mapped[list["ProdutoLocal"]] = relationship(back_populates="familia", lazy="selectin")
+    local: Mapped[LocalVenda] = relationship(back_populates="familias", lazy="raise_on_sql")
+    produtos: Mapped[list[ProdutoLocal]] = relationship(back_populates="familia", lazy="raise_on_sql")
 
 
 class ProdutoLocal(Base):
@@ -147,8 +145,8 @@ class ProdutoLocal(Base):
         UniqueConstraint("produto_id", "local_id", name="uniq_produto_local"),
     )
 
-    local: Mapped["LocalVenda"] = relationship(back_populates="produtos", lazy="selectin")
-    familia: Mapped["FamiliaVenda | None"] = relationship(back_populates="produtos", lazy="selectin")
+    local: Mapped[LocalVenda] = relationship(back_populates="produtos", lazy="selectin")
+    familia: Mapped[FamiliaVenda | None] = relationship(back_populates="produtos", lazy="selectin")
     produto: Mapped[Produto] = relationship(lazy="selectin")
 
 
@@ -165,13 +163,13 @@ class EntradaEstoqueLocal(Base):
     data: Mapped[date] = mapped_column(Date, nullable=False)
     observacao: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     criado_por_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("auth_user.id", ondelete="PROTECT"), nullable=False
+        BigInteger, ForeignKey("auth_user.id", ondelete="RESTRICT"), nullable=False
     )
     criado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
-    produto_local: Mapped["ProdutoLocal"] = relationship(lazy="selectin")
+    produto_local: Mapped[ProdutoLocal] = relationship(lazy="selectin")
     criado_por: Mapped[User] = relationship(lazy="selectin", foreign_keys=[criado_por_id])
 
 
@@ -195,7 +193,7 @@ class TransferenciaEstoqueLocal(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
-    produto_local: Mapped["ProdutoLocal"] = relationship(lazy="selectin")
+    produto_local: Mapped[ProdutoLocal] = relationship(lazy="selectin")
     criado_por: Mapped[User] = relationship(lazy="selectin", foreign_keys=[criado_por_id])
 
 
@@ -210,13 +208,13 @@ class VendaMobile(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     id_referencia: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
     evento_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("core_evento.id", ondelete="PROTECT"), nullable=False
+        BigInteger, ForeignKey("core_evento.id", ondelete="RESTRICT"), nullable=False
     )
     local_id: Mapped[int | None] = mapped_column(
-        BigInteger, ForeignKey("pos_localvenda.id", ondelete="PROTECT"), nullable=True
+        BigInteger, ForeignKey("pos_localvenda.id", ondelete="RESTRICT"), nullable=True
     )
     vendedor_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("auth_user.id", ondelete="PROTECT"), nullable=False
+        BigInteger, ForeignKey("auth_user.id", ondelete="RESTRICT"), nullable=False
     )
     data_hora: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -225,9 +223,9 @@ class VendaMobile(Base):
     forma_pagamento: Mapped[str] = mapped_column(String(20), default="MISTO", nullable=False)
 
     vendedor: Mapped[User] = relationship(lazy="selectin", foreign_keys=[vendedor_id])
-    local: Mapped["LocalVenda | None"] = relationship(lazy="selectin")
-    itens: Mapped[list["ItemVendaMobile"]] = relationship(back_populates="venda", lazy="selectin")
-    pagamentos: Mapped[list["PagamentoVenda"]] = relationship(back_populates="venda", lazy="selectin")
+    local: Mapped[LocalVenda | None] = relationship(lazy="selectin")
+    itens: Mapped[list[ItemVendaMobile]] = relationship(back_populates="venda", lazy="selectin")
+    pagamentos: Mapped[list[PagamentoVenda]] = relationship(back_populates="venda", lazy="selectin")
     turno_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("pos_turnocaixa.id", ondelete="SET NULL"), nullable=True
     )
@@ -244,7 +242,7 @@ class PagamentoVenda(Base):
     tipo: Mapped[str] = mapped_column(String(20), nullable=False)
     valor: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
 
-    venda: Mapped["VendaMobile"] = relationship(back_populates="pagamentos")
+    venda: Mapped[VendaMobile] = relationship(back_populates="pagamentos")
 
 
 class ItemVendaMobile(Base):
@@ -255,7 +253,7 @@ class ItemVendaMobile(Base):
         BigInteger, ForeignKey("pos_vendamobile.id", ondelete="CASCADE"), nullable=False
     )
     produto_local_id: Mapped[int | None] = mapped_column(
-        BigInteger, ForeignKey("pos_produtolocal.id", ondelete="PROTECT"), nullable=True
+        BigInteger, ForeignKey("pos_produtolocal.id", ondelete="RESTRICT"), nullable=True
     )
     nome_produto: Mapped[str] = mapped_column(String(140), default="", nullable=False)
     codigo_produto: Mapped[str] = mapped_column(String(40), default="", nullable=False)
@@ -266,5 +264,5 @@ class ItemVendaMobile(Base):
     desconto_perc: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("0.00"), nullable=False)
     total_item: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
 
-    venda: Mapped["VendaMobile"] = relationship(back_populates="itens")
-    produto_local: Mapped["ProdutoLocal | None"] = relationship(lazy="selectin")
+    venda: Mapped[VendaMobile] = relationship(back_populates="itens")
+    produto_local: Mapped[ProdutoLocal | None] = relationship(lazy="selectin")
